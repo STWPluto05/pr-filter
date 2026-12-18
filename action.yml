@@ -33,6 +33,12 @@ inputs:
   new-account-days:
     description: 'Un account più giovane di questi giorni è considerato nuovo.'
     default: '30'
+  max-open-per-author:
+    description: 'Oltre questo numero di PR aperte dallo stesso autore esterno scatta il controllo "invio in massa".'
+    default: '5'
+  fail-on-spam:
+    description: 'Fa fallire il job quando la PR è "likely-spam" (utile come controllo obbligatorio).'
+    default: 'false'
   trusted-users:
     description: 'Utenti fidati (separati da virgola o spazio): nessuna penalità.'
     default: ''
@@ -62,6 +68,8 @@ outputs:
     description: 'ok, needs-review o likely-spam (modalità single).'
   count:
     description: 'Numero di PR valutate (modalità rank).'
+  spam-count:
+    description: 'Numero di PR "likely-spam" (modalità rank).'
 
 runs:
   using: 'node24'

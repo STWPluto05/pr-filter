@@ -21,7 +21,8 @@ const PULLS = {
     html_url: 'https://github.com/o/r/pull/2', head: { ref: 'fix-config', repo: { full_name: 'dev/r' } }, base: { repo: { full_name: 'o/r' } },
     user: { login: 'dev', type: 'User' }, author_association: 'CONTRIBUTOR', additions: 20, deletions: 3, changed_files: 2, labels: [] },
 };
-const FILES = { 1: [{ filename: 'README.md', additions: 1, deletions: 1 }], 2: [{ filename: 'src/config.js' }, { filename: 'test/config.test.js' }] };
+PULLS[3] = { ...PULLS[1], number: 3, state: 'closed' };
+const FILES = { 3: [], 1: [{ filename: 'README.md', additions: 1, deletions: 1 }], 2: [{ filename: 'src/config.js' }, { filename: 'test/config.test.js' }] };
 const USERS = { spammer: { created_at: fresh }, dev: { created_at: old } };
 
 function startServer() {
@@ -35,7 +36,7 @@ function startServer() {
       const send = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(data === undefined ? '' : JSON.stringify(data)); };
       let m;
       if (req.method !== 'GET') writes.push({ method: req.method, path: url.pathname, body: body ? JSON.parse(body) : null });
-      if (req.method === 'GET' && url.pathname === '/repos/o/r/pulls') return send(200, page === 1 ? Object.values(PULLS) : []);
+      if (req.method === 'GET' && url.pathname === '/repos/o/r/pulls') return send(200, page === 1 ? Object.values(PULLS).filter((p) => p.state !== 'closed') : []);
       if (req.method === 'GET' && (m = url.pathname.match(/^\/repos\/o\/r\/pulls\/(\d+)$/))) return send(200, PULLS[m[1]]);
       if (req.method === 'GET' && (m = url.pathname.match(/^\/repos\/o\/r\/pulls\/(\d+)\/files$/))) return send(200, page === 1 ? FILES[m[1]] : []);
       if (req.method === 'GET' && (m = url.pathname.match(/^\/users\/(.+)$/))) return send(200, USERS[m[1]]);
@@ -85,7 +86,7 @@ test('rank: tabella ordinata nel riepilogo, nessuna scrittura', async () => {
   try {
     const r = await runAction(s.url, {}, {});
     assert.equal(r.code, 0, r.stdout);
-    assert.match(r.output, /count=2/);
+    assert.match(r.output, /^count=2$/m);
     assert.ok(r.summary.indexOf('#2') < r.summary.indexOf('#1'));
     assert.equal(s.writes.length, 0);
   } finally { s.server.close(); }
@@ -97,5 +98,38 @@ test('dry-run: nessuna scrittura', async () => {
     const r = await runAction(s.url, { 'dry-run': 'true', 'close-spam': 'true' }, { pull_request: { number: 1 } });
     assert.match(r.stdout, /\[dry-run\] #1/);
     assert.equal(s.writes.length, 0);
+  } finally { s.server.close(); }
+});
+
+test('input non validi: errore chiaro, nessuna scrittura', async () => {
+  const s = await startServer();
+  try {
+    const r = await runAction(s.url, { 'ok-threshold': 'tanto' }, { pull_request: { number: 1 } });
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /::error::Input "ok-threshold" non valido/);
+    const r2 = await runAction(s.url, { 'spam-threshold': '80' }, { pull_request: { number: 1 } });
+    assert.match(r2.stdout, /minore di "okThreshold"/);
+    const r3 = await runAction(s.url, { 'close-spam': 'forse' }, { pull_request: { number: 1 } });
+    assert.match(r3.stdout, /close-spam/);
+    assert.equal(s.writes.length, 0);
+  } finally { s.server.close(); }
+});
+
+test('PR chiusa: saltata senza scrivere', async () => {
+  const s = await startServer();
+  try {
+    const r = await runAction(s.url, {}, { pull_request: { number: 3 } });
+    assert.equal(r.code, 0, r.stdout);
+    assert.match(r.output, /verdict=skipped/);
+    assert.equal(s.writes.length, 0);
+  } finally { s.server.close(); }
+});
+
+test('fail-on-spam: il job fallisce sulle PR spam', async () => {
+  const s = await startServer();
+  try {
+    const r = await runAction(s.url, { 'fail-on-spam': 'true', 'dry-run': 'true' }, { pull_request: { number: 1 } });
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /fail-on-spam/);
   } finally { s.server.close(); }
 });

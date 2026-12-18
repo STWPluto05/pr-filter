@@ -12,7 +12,7 @@ const daysAgo = (d) => new Date(NOW.getTime() - d * 86400000).toISOString();
 function pr(over = {}) {
   return {
     number: 1, title: 'Add retry logic to HTTP client', body: 'This adds exponential backoff to the HTTP client. Fixes #10',
-    draft: false, headRef: 'feature/retry', headIsFork: true, authorLogin: 'alice', authorType: 'User',
+    state: 'open', draft: false, headRef: 'feature/retry', headIsFork: true, authorLogin: 'alice', authorType: 'User',
     authorAssociation: 'CONTRIBUTOR', additions: 40, deletions: 5, changedFiles: 2, url: 'https://x/1', labels: [],
     ...over,
   };

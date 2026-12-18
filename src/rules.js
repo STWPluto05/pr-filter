@@ -11,8 +11,37 @@ const DEFAULT_CONFIG = Object.freeze({
   maxFiles: 50,
   minDescription: 30,
   newAccountDays: 30,
+  maxOpenPerAuthor: 5,
   trustedUsers: [],
 });
+
+/** Controlla la configurazione e restituisce errori leggibili invece di comportamenti strani. */
+function validateConfig(config = {}) {
+  const cfg = { ...DEFAULT_CONFIG, ...config };
+  const errors = [];
+  const int = (k, min, max) => {
+    const v = cfg[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isInteger(v) || v < min || v > max)
+      errors.push(`"${k}" deve essere un numero intero tra ${min} e ${max} (ricevuto: ${JSON.stringify(v)}).`);
+  };
+  int('okThreshold', 0, 100);
+  int('spamThreshold', 0, 100);
+  int('maxLines', 1, 1e7);
+  int('maxFiles', 1, 1e5);
+  int('minDescription', 0, 10000);
+  int('newAccountDays', 0, 36500);
+  int('maxOpenPerAuthor', 1, 1000);
+  if (!errors.length && cfg.spamThreshold >= cfg.okThreshold)
+    errors.push(`"spamThreshold" (${cfg.spamThreshold}) deve essere minore di "okThreshold" (${cfg.okThreshold}).`);
+  if (!Array.isArray(cfg.trustedUsers) || cfg.trustedUsers.some((u) => typeof u !== 'string'))
+    errors.push('"trustedUsers" deve essere una lista di nomi utente.');
+  if (errors.length) {
+    const e = new Error(`Configurazione non valida:\n- ${errors.join('\n- ')}`);
+    e.errors = errors;
+    throw e;
+  }
+  return cfg;
+}
 
 const NEWCOMER = new Set(['FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'NONE', 'MANNEQUIN']);
 const MAINTAINER = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
@@ -28,6 +57,16 @@ const DOC_FILE = /(^|\/)(docs?|documentation)\/|\.(md|mdx|markdown|rst|txt|adoc)
 
 const SENSITIVE_FILE =
   /^\.github\/(workflows|actions)\/|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Pipfile\.lock|Cargo\.lock|go\.sum|composer\.lock|Gemfile\.lock)$|(^|\/)(Dockerfile|Makefile|setup\.py|setup\.cfg|build\.gradle(\.kts)?|\.npmrc|\.pypirc)$|\.(sh|ps1|bat)$/i;
+
+const TEST_FILE = /(^|\/)(tests?|__tests__|spec|specs)\/|[._-](test|spec)s?\.\w+$|_test\.go$|Tests?\.(java|kt|cs|swift)$/i;
+
+const BINARY_FILE = /\.(exe|dll|so|dylib|bin|jar|war|apk|ipa|msi|dmg|deb|rpm|zip|7z|rar|tar|gz|tgz|bz2|xz|pyc|class|o|a|wasm)$/i;
+
+// Caratteri invisibili o di controllo della direzione del testo ("Trojan Source").
+const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+
+const SPAM_CONTENT =
+  /\b(bit\.ly|tinyurl\.com|t\.me|cutt\.ly|goo\.gl|is\.gd|shorturl\.at|rb\.gy)\/|\b(casino|betting|airdrop|crypto giveaway|free (robux|followers|v-?bucks)|buy (followers|likes)|seo services|escort|viagra|loan offer)\b/i;
 
 /** Ripulisce la descrizione da commenti HTML, titoli e checkbox vuote del template. */
 function meaningfulText(body) {
@@ -134,6 +173,55 @@ const RULES = [
     return { id: 'sensitive-files', status: 'pass', points: 0, reason: 'Nessun file sensibile modificato.' };
   },
 
+  function tests({ pr, files }) {
+    const code = files.filter((f) => !DOC_FILE.test(f.filename) && !TEST_FILE.test(f.filename) && !SENSITIVE_FILE.test(f.filename));
+    const lines = code.reduce((n, f) => n + (f.additions || 0) + (f.deletions || 0), 0);
+    if (!code.length) return { id: 'tests', status: 'pass', points: 0, reason: 'Nessun file di codice modificato.' };
+    if (files.some((f) => TEST_FILE.test(f.filename))) return { id: 'tests', status: 'pass', points: 5, reason: 'Include modifiche ai test.' };
+    if (lines >= 50 || (!files.some((f) => f.additions != null) && (pr.additions || 0) >= 50))
+      return { id: 'tests', status: 'warn', points: -5, reason: 'Modifica al codice senza test.' };
+    return { id: 'tests', status: 'pass', points: 0, reason: 'Modifica al codice piccola, test non indispensabili.' };
+  },
+
+  function massDeletion({ pr }) {
+    const add = pr.additions || 0;
+    const del = pr.deletions || 0;
+    if (MAINTAINER.has(pr.authorAssociation)) return { id: 'mass-deletion', status: 'pass', points: 0, reason: 'Autore del team.' };
+    if (del >= 300 && del > add * 5)
+      return { id: 'mass-deletion', status: 'fail', points: -15, forceReview: true, reason: `Rimuove molto codice (${del} righe tolte, ${add} aggiunte).` };
+    return { id: 'mass-deletion', status: 'pass', points: 0, reason: 'Nessuna rimozione massiccia.' };
+  },
+
+  function suspiciousContent({ pr, files }) {
+    const text = `${pr.title}\n${pr.body || ''}`;
+    if (HIDDEN_CHARS.test(text) || files.some((f) => HIDDEN_CHARS.test(f.filename)))
+      return { id: 'suspicious-content', status: 'fail', points: -25, forceReview: true, reason: 'Contiene caratteri invisibili o di controllo del testo: possibile tentativo di nascondere qualcosa.' };
+    const m = text.match(SPAM_CONTENT);
+    if (m) return { id: 'suspicious-content', status: 'fail', points: -25, reason: `Contenuto tipico dello spam ("${m[0].trim()}").` };
+    return { id: 'suspicious-content', status: 'pass', points: 0, reason: 'Nessun contenuto sospetto.' };
+  },
+
+  function binaryFiles({ pr, files }) {
+    if (MAINTAINER.has(pr.authorAssociation)) return { id: 'binary-files', status: 'pass', points: 0, reason: 'Autore del team.' };
+    const hits = files.filter((f) => BINARY_FILE.test(f.filename) && f.status !== 'removed').map((f) => f.filename);
+    if (hits.length)
+      return { id: 'binary-files', status: 'fail', points: -15, forceReview: true, reason: `Aggiunge file binari o eseguibili (${hits.slice(0, 3).join(', ')}${hits.length > 3 ? ', …' : ''}).` };
+    return { id: 'binary-files', status: 'pass', points: 0, reason: 'Nessun file binario.' };
+  },
+
+  function conflicts({ pr }) {
+    if (pr.mergeable === false) return { id: 'conflicts', status: 'warn', points: -5, reason: 'Ha conflitti con il branch principale.' };
+    if (pr.mergeable === true) return { id: 'conflicts', status: 'pass', points: 0, reason: 'Nessun conflitto.' };
+    return { id: 'conflicts', status: 'info', points: 0, reason: 'Stato dei conflitti non ancora calcolato da GitHub.' };
+  },
+
+  function openPrsByAuthor({ pr, authorOpenPrs, config }) {
+    if (authorOpenPrs == null) return { id: 'author-open-prs', status: 'info', points: 0, reason: 'Numero di PR aperte dell\'autore non disponibile.' };
+    if (authorOpenPrs > config.maxOpenPerAuthor && !KNOWN.has(pr.authorAssociation))
+      return { id: 'author-open-prs', status: 'fail', points: -10, reason: `L'autore ha ${authorOpenPrs} PR aperte in questo repository (invio in massa?).` };
+    return { id: 'author-open-prs', status: 'pass', points: 0, reason: `L'autore ha ${authorOpenPrs} PR aperte.` };
+  },
+
   function draft({ pr }) {
     return pr.draft
       ? { id: 'draft', status: 'info', points: 0, reason: 'PR in bozza (draft).' }
@@ -155,13 +243,20 @@ function isTrusted(pr, config) {
  * @param {object} input { pr, files, author, now?, config? }
  * @returns {{ score:number, verdict:'ok'|'needs-review'|'likely-spam', trusted:boolean, results:object[] }}
  */
-function evaluate({ pr, files = [], author = null, now = new Date(), config = {} }) {
-  const cfg = { ...DEFAULT_CONFIG, ...config };
+function evaluate({ pr, files = [], author = null, authorOpenPrs = null, now = new Date(), config = {} }) {
+  if (!pr || typeof pr !== 'object') throw new Error('evaluate: manca la pull request.');
+  const cfg = validateConfig(config);
   const trusted = isTrusted(pr, cfg);
-  const ctx = { pr, files, author, now, config: cfg };
+  const ctx = { pr, files: Array.isArray(files) ? files.filter((f) => f && typeof f.filename === 'string') : [], author, authorOpenPrs, now, config: cfg };
 
   const results = RULES.map((rule) => {
-    const r = rule(ctx);
+    let r;
+    try {
+      r = rule(ctx);
+    } catch (e) {
+      // Una regola rotta non deve mai bloccare la valutazione.
+      return { id: rule.name, status: 'info', points: 0, reason: `Regola non valutata (${e.message}).` };
+    }
     if (trusted && r.points < 0) return { ...r, status: 'skip', points: 0, forceReview: false, reason: `${r.reason} (ignorato: autore fidato)` };
     return r;
   });
@@ -179,4 +274,4 @@ function evaluate({ pr, files = [], author = null, now = new Date(), config = {}
   return { score, verdict, trusted, results };
 }
 
-module.exports = { evaluate, meaningfulText, DEFAULT_CONFIG, ISSUE_REF, GENERIC_TITLE, DOC_FILE, SENSITIVE_FILE };
+module.exports = { evaluate, validateConfig, meaningfulText, DEFAULT_CONFIG, RULE_COUNT: RULES.length, TEST_FILE, BINARY_FILE, HIDDEN_CHARS, SPAM_CONTENT, ISSUE_REF, GENERIC_TITLE, DOC_FILE, SENSITIVE_FILE };

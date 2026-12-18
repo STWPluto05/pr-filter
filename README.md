@@ -69,6 +69,12 @@ Si parte da **50 punti**; il risultato è limitato tra 0 e 100.
 | `branch` | Branch `patch-N` (creato dall'editor web) o `main`/`master` del fork | −5 |
 | `trivial-docs` | Nuovo contributore che cambia ≤ 10 righe solo di documentazione | −15 |
 | `sensitive-files` | Un esterno modifica workflow, lockfile, Dockerfile, script | −5 e mai "ok" automatico |
+| `tests` | Codice modificato (≥ 50 righe) senza toccare i test / test inclusi | −5 / +5 |
+| `mass-deletion` | Un esterno toglie ≥ 300 righe e 5 volte più di quante ne aggiunge | −15 e mai "ok" automatico |
+| `suspicious-content` | Caratteri invisibili o di controllo del testo ("Trojan Source"), link accorciati, parole da spam (casino, airdrop, free followers…) | −25 |
+| `binary-files` | Un esterno aggiunge eseguibili o archivi (.exe, .jar, .zip, .so…) | −15 e mai "ok" automatico |
+| `conflicts` | La PR ha conflitti con il branch principale | −5 |
+| `author-open-prs` | Un esterno ha più di `max-open-per-author` PR aperte (invio in massa) | −10 |
 | `draft` | PR in bozza | solo informativo |
 
 **Verdetto**
@@ -99,10 +105,22 @@ Si parte da **50 punti**; il risultato è limitato tra 0 e 100.
 | `comment` | `true` | Pubblica/aggiorna il commento con il rapporto. |
 | `close-spam` | `false` | Chiude in automatico le PR "likely-spam" (non le bozze). |
 | `dry-run` | `false` | Calcola tutto, non scrive nulla. |
+| `max-open-per-author` | `5` | PR aperte oltre le quali scatta "invio in massa". |
+| `fail-on-spam` | `false` | Fa fallire il job sulle PR "likely-spam" (per renderlo un controllo obbligatorio). |
 | `max-prs` | `100` | Modalità rank: quante PR aperte valutare. |
 | `apply-in-rank` | `false` | Modalità rank: applica etichette e commenti a tutte. |
 
-Output: `score`, `verdict` (modalità single), `count` (modalità rank).
+Output: `score`, `verdict` (modalità single; `skipped` se la PR è già chiusa), `count` e `spam-count` (modalità rank).
+
+## Affidabilità
+
+- **Nuovi tentativi automatici** su errori di rete, timeout, errori 5xx e limiti di frequenza di GitHub (rispetta `Retry-After` e `X-RateLimit-Reset`; se l'attesa supera un minuto si ferma con un messaggio chiaro invece di bloccare il job).
+- **Timeout** di 20 secondi su ogni richiesta.
+- **Configurazione validata** all'avvio: un valore sbagliato (es. `ok-threshold: tanto` o soglia spam più alta di quella ok) ferma il job con un errore che dice cosa correggere.
+- **Regole isolate**: se una regola fallisce per dati inattesi viene segnata come "non valutata" e le altre continuano.
+- **Passi indipendenti**: se manca un permesso (es. etichette), il commento viene comunque pubblicato e il log spiega quale permesso aggiungere.
+- **PR chiuse, unite o bloccate** vengono saltate; account eliminati gestiti.
+- **Modalità rank in parallelo** (4 PR alla volta) con riuso dei dati già letti, per restare lontani dai limiti API.
 
 ## Provarlo in locale
 
@@ -121,7 +139,7 @@ Senza token funziona lo stesso sui repo pubblici, ma GitHub concede solo 60 rich
 node --test
 ```
 
-23 test, senza rete: ogni regola, i casi limite e l'action completa contro un finto server GitHub.
+41 test, senza rete: ogni regola, i casi limite, il client GitHub (tentativi, timeout, limiti API) e l'action completa contro un finto server GitHub.
 
 ## Sicurezza
 
