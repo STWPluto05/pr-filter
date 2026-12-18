@@ -1,0 +1,27 @@
+# Copia questo file in .github/workflows/pr-filter.yml del tuo repository.
+name: PR Filter
+
+on:
+  # pull_request_target funziona anche per le PR dai fork.
+  # Sicuro qui perché l'action NON scarica né esegue il codice della PR:
+  # legge solo titolo, descrizione, elenco file e dati dell'autore tramite API.
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '0 7 * * *'   # ogni mattina: classifica di tutte le PR aperte
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: STWPluto05/pr-filter@v1
+        with:
+          # dry-run: 'true'      # prova senza scrivere nulla
+          # close-spam: 'true'   # chiude in automatico le PR "likely-spam"
+          trusted-users: ''

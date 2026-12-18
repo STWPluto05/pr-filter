@@ -1,0 +1,10 @@
+{
+  "name": "pr-filter",
+  "version": "1.0.0",
+  "description": "GitHub Action gratuita che valuta le pull request con regole semplici, le ordina e segnala lo spam.",
+  "main": "src/main.js",
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "private": true
+}

@@ -1,0 +1,68 @@
+name: 'PR Filter'
+description: 'Valuta ogni pull request con regole semplici, le ordina per priorità e segnala lo spam. Gratis, senza dipendenze.'
+author: 'STWPluto05'
+branding:
+  icon: 'filter'
+  color: 'blue'
+
+inputs:
+  github-token:
+    description: 'Token per le API di GitHub.'
+    default: ${{ github.token }}
+  mode:
+    description: 'auto (single su eventi PR, rank altrimenti), single o rank.'
+    default: 'auto'
+  pr-number:
+    description: 'Numero della PR da valutare (di solito ricavato dall''evento).'
+    default: ''
+  ok-threshold:
+    description: 'Punteggio minimo per il verdetto "ok".'
+    default: '60'
+  spam-threshold:
+    description: 'Sotto questo punteggio la PR è "likely-spam".'
+    default: '25'
+  max-lines:
+    description: 'Righe modificate oltre le quali la PR è considerata enorme.'
+    default: '1000'
+  max-files:
+    description: 'File modificati oltre i quali la PR è considerata enorme.'
+    default: '50'
+  min-description:
+    description: 'Lunghezza minima (caratteri) della descrizione, template escluso.'
+    default: '30'
+  new-account-days:
+    description: 'Un account più giovane di questi giorni è considerato nuovo.'
+    default: '30'
+  trusted-users:
+    description: 'Utenti fidati (separati da virgola o spazio): nessuna penalità.'
+    default: ''
+  label-prefix:
+    description: 'Prefisso delle etichette (es. "pr-filter: ok").'
+    default: 'pr-filter'
+  comment:
+    description: 'Pubblica un commento con il rapporto (uno solo per PR, aggiornato).'
+    default: 'true'
+  close-spam:
+    description: 'Chiude automaticamente le PR "likely-spam". Spento di default.'
+    default: 'false'
+  dry-run:
+    description: 'Calcola tutto ma non scrive nulla su GitHub.'
+    default: 'false'
+  max-prs:
+    description: 'Modalità rank: numero massimo di PR aperte da valutare.'
+    default: '100'
+  apply-in-rank:
+    description: 'Modalità rank: applica anche etichette e commenti a tutte le PR.'
+    default: 'false'
+
+outputs:
+  score:
+    description: 'Punteggio 0-100 (modalità single).'
+  verdict:
+    description: 'ok, needs-review o likely-spam (modalità single).'
+  count:
+    description: 'Numero di PR valutate (modalità rank).'
+
+runs:
+  using: 'node24'
+  main: 'src/main.js'
