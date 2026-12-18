@@ -32,7 +32,7 @@ jobs:
   filter:
     runs-on: ubuntu-latest
     steps:
-      - uses: STWPluto05/pr-filter@v1
+      - uses: STWPluto05/pr-filter@main
 ```
 
 Fatto. Alla prossima PR vedrai un'etichetta (`pr-filter: ok`, `pr-filter: needs-review` o `pr-filter: likely-spam`)

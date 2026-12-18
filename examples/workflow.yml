@@ -20,7 +20,7 @@ jobs:
   filter:
     runs-on: ubuntu-latest
     steps:
-      - uses: STWPluto05/pr-filter@v1
+      - uses: STWPluto05/pr-filter@main
         with:
           # dry-run: 'true'      # prova senza scrivere nulla
           # close-spam: 'true'   # chiude in automatico le PR "likely-spam"
